@@ -1,0 +1,7 @@
+Day: NASA Visible Earth / Blue Marble, land surface, shallow water, and sea ice.
+Wikimedia Commons file "Land ocean ice 2048.jpg". Public domain.
+
+Night: NASA Earth at Night city-lights composite.
+Wikimedia Commons file "The earth at night.jpg". Public domain.
+
+Both images are stored in this repository. The app does not request map tiles or an API key.
