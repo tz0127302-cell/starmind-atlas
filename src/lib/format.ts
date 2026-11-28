@@ -25,10 +25,22 @@ export function formatCompact(value: number): string {
   return formatCount(n);
 }
 
-export function formatLongDate(isoDate: string): string {
+export type UiLocale = "en" | "zh-Hans";
+
+export function formatLongDate(isoDate: string, locale: UiLocale = "en"): string {
   const [year, month, day] = isoDate.split("-").map(Number);
+  if (locale === "zh-Hans") return `${year}年${month}月${day}日`;
   const name = MONTHS[(month ?? 1) - 1] ?? "";
   return `${day} ${name} ${year}`;
+}
+
+export function densityLabel(count: number, locale: UiLocale = "en"): string {
+  if (locale === "zh-Hans") {
+    if (count === 10_000) return "1万";
+    if (count === 100_000) return "10万";
+    if (count === 1_000_000) return "100万";
+  }
+  return formatCompact(count);
 }
 
 export function formatTimes(numerator: number, denominator: number): string {
@@ -42,9 +54,14 @@ export function formatTimes(numerator: number, denominator: number): string {
   return `${Math.round(ratio)}×`;
 }
 
-export function comparedWithStarlink(count: number, starlink = 11_200): string {
-  if (count <= 0) return "nothing drawn";
+export function comparedWithStarlink(count: number, starlink = 11_200, locale: UiLocale = "en"): string {
+  if (count <= 0) return locale === "zh-Hans" ? "没有绘制任何卫星" : "nothing drawn";
   const ratio = count / starlink;
+  if (locale === "zh-Hans") {
+    if (ratio < 0.1) return `约为所报道 Starlink 快照的 ${formatTimes(count, starlink)}`;
+    const figure = ratio >= 10 ? String(Math.round(ratio)) : ratio >= 1 ? ratio.toFixed(1) : ratio.toFixed(2);
+    return `约为所报道 Starlink 快照的 ${figure} 倍`;
+  }
   if (ratio >= 1) return `about ${formatTimes(count, starlink)} the reported Starlink snapshot`;
   if (starlink / count >= 10) {
     return `about ${formatTimes(count, starlink)} of the reported Starlink snapshot`;
@@ -62,6 +79,7 @@ export function logShare(value: number, max: number): number {
   return Math.min(1, Math.log10(value) / Math.log10(max));
 }
 
-export function formatMinutes(seconds: number): string {
-  return `${(seconds / 60).toFixed(1)} min`;
+export function formatMinutes(seconds: number, locale: UiLocale = "en"): string {
+  const value = (seconds / 60).toFixed(1);
+  return locale === "zh-Hans" ? `${value} 分钟` : `${value} min`;
 }

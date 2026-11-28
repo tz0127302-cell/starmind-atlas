@@ -18,7 +18,7 @@ Starmind Atlas 是一个非官方的教育向互动图集，用来看懂 SpaceX 
 
 请把「一百万」读成授权上限，而不是已经发射的数量。BBC 写过：目前并不清楚是否真会发射一百万颗，也不清楚 SpaceX 申请的数字是否高于它实际会使用的数量。批准不等于发射。
 
-图集把授权书上的六个名义壳层画成示意分布。你可以开关壳层和倾角族、在 1 万 / 10 万 / 100 万以及里程碑数量之间切换、旋转和缩放，并对照 2033–2040 年的部署期限和一份写明日期的 Starlink 报道数字。它不是 SpaceX 或 FCC 的产品，也不提供官方星历。本地运行：`npm install` 然后 `npm run dev`。
+图集把授权书上的六个名义壳层画成示意分布。你可以开关壳层和倾角族、在 1 万 / 10 万 / 100 万以及里程碑数量之间切换、旋转和缩放，并对照 2033–2040 年的部署期限和一份写明日期的 Starlink 报道数字。页眉有 English / 中文 开关，选择会记在这个浏览器里。第一次打开、还没有选择时，如果浏览器语言以 zh 开头，界面默认是中文。它不是 SpaceX 或 FCC 的产品，也不提供官方星历。本地运行：`npm install` 然后 `npm run dev`。
 
 ## What you can do
 
@@ -29,6 +29,7 @@ Starmind Atlas 是一个非官方的教育向互动图集，用来看懂 SpaceX 
 - Read the 2026–2040 license clock, including a hollow mark for a reported 2027 launch hope that is not a license date.
 - Compare the number on screen with a cited Starlink snapshot, on a linear bar and a log bar.
 - Open Sources for the order and the newsroom links. The Debate section is short, attributed criticism, not a manifesto.
+- Switch the whole interface between English and 中文. The choice is remembered in this browser. A first visit with no saved choice follows the browser language when it starts with `zh`.
 
 ## What the order actually says
 
