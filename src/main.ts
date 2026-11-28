@@ -3,16 +3,18 @@ import "@fontsource-variable/fraunces/wght-italic.css";
 import "@fontsource-variable/outfit/wght.css";
 import "./style.css";
 import { maskForFamily } from "./data/shells";
+import { getCatalog, LOCALE_STORAGE_KEY, persistLocale, resolveInitialLocale, type Locale } from "./i18n";
 import { chooseDefaultCount, prefersReducedMotion, readDeviceProfile } from "./lib/device";
 import { fillElements } from "./lib/constellation";
 import { earthSpinAngle } from "./lib/orbit";
 import { todayIso } from "./lib/milestones";
 import { GlobeView, supportsWebGL2, type CameraPreset } from "./viz/globe";
 import { PlateView } from "./viz/plate";
-import { renderShell, sourcesCloseButton, syncView, type Handlers, type StageView, type ViewState } from "./ui/panel";
+import { applyLocale, renderShell, sourcesCloseButton, syncView, type Handlers, type NoteKey, type StageView, type ViewState } from "./ui/panel";
 
 const reduced = prefersReducedMotion();
 const webgl = supportsWebGL2();
+const locale = resolveInitialLocale(safeStoredLocale(), navigator.languages?.length ? navigator.languages : [navigator.language]);
 const state: ViewState = {
   count: chooseDefaultCount(readDeviceProfile()),
   mask: maskForFamily("all"),
@@ -23,11 +25,20 @@ const state: ViewState = {
   story: null,
   webgl,
   fps: 0,
-  note: webgl ? "" : "No WebGL2 here. The plate is the atlas.",
+  note: webgl ? "" : "noWebgl",
   sheetOpen: false,
   sourcesOpen: false,
   today: todayIso(),
+  locale,
 };
+
+function safeStoredLocale(): string | null {
+  try {
+    return localStorage.getItem(LOCALE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
@@ -71,9 +82,10 @@ const handlers: Handlers = {
     state.story = story;
     syncView(state);
   },
+  onLocale: (next) => setLocale(next),
 };
 
-const { viewport, plate: plateCanvas } = renderShell(app as HTMLElement, handlers);
+const { viewport, plate: plateCanvas } = renderShell(app as HTMLElement, handlers, state.locale);
 const plate = new PlateView(plateCanvas);
 let globe: GlobeView | null = null;
 if (state.view === "globe") {
@@ -82,7 +94,7 @@ if (state.view === "globe") {
   } catch {
     state.view = "plate";
     state.webgl = false;
-    state.note = "The globe could not start. The plate is the atlas.";
+    state.note = "globeFailed";
   }
 }
 
@@ -91,6 +103,7 @@ plate.setExaggeration(state.exaggeration);
 globe?.setMask(state.mask);
 globe?.setExaggeration(state.exaggeration);
 applyVisibility();
+applyDocumentLocale(state.locale);
 syncView(state);
 
 let job = 0;
@@ -99,12 +112,33 @@ let spinSeconds = 0;
 let suppressUntil = 0;
 let lowSince = 0;
 
-async function applyCount(count: number, story: string | null, note?: string): Promise<void> {
+function setLocale(next: Locale): void {
+  state.locale = next;
+  try {
+    persistLocale(localStorage, next);
+  } catch {
+    // Private mode can reject storage; the choice still applies for this visit.
+  }
+  applyLocale(next);
+  applyDocumentLocale(next);
+  syncView(state);
+}
+
+function applyDocumentLocale(next: Locale): void {
+  const copy = getCatalog(next);
+  document.documentElement.lang = copy.meta.lang;
+  document.title = copy.meta.title;
+  document.querySelector('meta[name="description"]')?.setAttribute("content", copy.meta.description);
+  plateCanvas.setAttribute("aria-label", copy.aria.plate);
+  globe?.canvas.setAttribute("aria-label", copy.aria.globe);
+}
+
+async function applyCount(count: number, story: string | null, note?: NoteKey): Promise<void> {
   const id = ++job;
   state.count = count;
   state.story = story;
   const resting = note ?? "";
-  state.note = count >= 500_000 ? "Placing satellites…" : resting;
+  state.note = count >= 500_000 ? "placing" : resting;
   syncView(state);
   await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   if (id !== job) return;
@@ -152,7 +186,7 @@ function stepDown(now: number): void {
       const next = state.count > 100_000 ? 100_000 : 10_000;
       lowSince = 0;
       suppressUntil = now + 20_000;
-      void applyCount(next, null, "Frame rate stayed under 22 fps, so the sample stepped down. You can turn it back up.");
+      void applyCount(next, null, "steppedDown");
     }
   } else lowSince = 0;
 }

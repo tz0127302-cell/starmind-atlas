@@ -1,6 +1,7 @@
 import { DEBATE, SOURCES } from "../data/sources";
 import { SHELLS, maskForFamily, shellEnabled, toggleShell } from "../data/shells";
-import { formatCompact, formatCount, formatLongDate, formatMinutes, linearShare, logShare, comparedWithStarlink } from "../lib/format";
+import { fill, getCatalog, type Catalog, type Locale } from "../i18n";
+import { comparedWithStarlink, densityLabel, formatCount, formatLongDate, formatMinutes, linearShare, logShare } from "../lib/format";
 import { orbitalPeriodSeconds } from "../lib/orbit";
 import {
   MILESTONES,
@@ -17,6 +18,8 @@ import {
 export type StageView = "globe" | "plate";
 export type CameraPreset = "overview" | "equator" | "pole";
 
+export type NoteKey = "" | "noWebgl" | "globeFailed" | "placing" | "steppedDown";
+
 export interface ViewState {
   count: number;
   mask: number;
@@ -27,10 +30,11 @@ export interface ViewState {
   story: string | null;
   webgl: boolean;
   fps: number;
-  note: string;
+  note: NoteKey;
   sheetOpen: boolean;
   sourcesOpen: boolean;
   today: string;
+  locale: Locale;
 }
 
 export interface Handlers {
@@ -44,20 +48,21 @@ export interface Handlers {
   onSheet: (open: boolean) => void;
   onSources: (open: boolean) => void;
   onStory: (story: string) => void;
+  onLocale: (locale: Locale) => void;
 }
 
 const DENSITIES = [10_000, 100_000, 1_000_000];
 const SCALES = [1, 2.4, 4];
-const CLOCKS = [
-  { scale: 0, label: "Pause" },
-  { scale: 1, label: "Real" },
-  { scale: 60, label: "60×" },
-  { scale: 600, label: "600×" },
-];
+const CLOCKS = [0, 1, 60, 600];
 
 let root: HTMLElement | null = null;
+let activeLocale: Locale = "en";
 
-export function renderShell(parent: HTMLElement, handlers: Handlers): { viewport: HTMLElement; plate: HTMLCanvasElement } {
+export function renderShell(
+  parent: HTMLElement,
+  handlers: Handlers,
+  locale: Locale,
+): { viewport: HTMLElement; plate: HTMLCanvasElement } {
   parent.innerHTML = "";
   const app = document.createElement("div");
   app.id = "shell";
@@ -65,116 +70,123 @@ export function renderShell(parent: HTMLElement, handlers: Handlers): { viewport
   parent.appendChild(app);
   root = app;
   fillShells();
-  fillDebate();
-  fillSources();
   fillTrack();
   wire(handlers);
+  applyLocale(locale);
   return {
     viewport: app.querySelector("#viewport") as HTMLElement,
     plate: app.querySelector("#plate") as HTMLCanvasElement,
   };
 }
 
+export function applyLocale(locale: Locale): void {
+  activeLocale = locale;
+  const copy = getCatalog(locale);
+  writeCopy(copy);
+  fillDebate(copy);
+  fillSources(copy);
+}
+
 function template(): string {
   return `
     <header class="top">
       <div class="brand">
-        <p class="eyebrow">Unofficial educational atlas</p>
-        <h1><em>Starmind</em> <span>Atlas</span></h1>
+        <p class="eyebrow" data-copy="eyebrow"></p>
+        <h1><em>Starmind</em> <span data-copy="atlasWord"></span></h1>
       </div>
-      <p class="banner">A grant is not a launch. The million is a ceiling, and reporters have noted it may be higher than the number SpaceX flies.</p>
+      <p class="banner" data-copy="banner"></p>
       <div class="top-tools">
-        <p class="readout" id="fps" aria-live="polite"><span>fps</span><strong>—</strong></p>
-        <button type="button" class="text-button" data-action="sources">Sources</button>
-        <button type="button" class="text-button sheet-toggle" data-action="sheet">Controls</button>
+        <div class="lang-switch" role="group" data-aria="langGroup">
+          <button type="button" data-locale="en" lang="en">English</button>
+          <button type="button" data-locale="zh-Hans" lang="zh-Hans">中文</button>
+        </div>
+        <p class="readout" id="fps" aria-live="polite"><span data-copy="fps"></span><strong>—</strong></p>
+        <button type="button" class="text-button" data-action="sources" data-copy="sources"></button>
+        <button type="button" class="text-button sheet-toggle" data-action="sheet" data-copy="controls"></button>
       </div>
     </header>
     <div id="scrim" hidden></div>
     <div id="stage">
       <aside class="dock" id="dock">
         <div class="stamp" aria-hidden="true">
-          <strong>Granted in part</strong>
-          <span>25 Nov 2026</span>
+          <strong data-copy="stampTitle"></strong>
+          <span data-copy="stampDate"></span>
           <span>SAT-LOA-20260108-00016</span>
-          <span>Call sign S00798</span>
+          <span data-copy="stampCall"></span>
         </div>
-        <p class="lede">On 25 November 2026 the FCC authorized Space Exploration Holdings LLC to deploy up to 1,000,000 non-geostationary satellites. That authorizes radios and a schedule. It does not put the satellites in orbit. BBC reported it is unclear whether a million will be launched, or whether SpaceX sought a higher number than it will use.</p>
+        <p class="lede" data-copy="lede"></p>
         <section>
-          <h2>View</h2>
-          <div class="segmented" role="group" aria-label="View">
-            <button type="button" data-view="globe" aria-pressed="true">Globe</button>
-            <button type="button" data-view="plate" aria-pressed="false">Plate</button>
+          <h2 data-copy="viewHeading"></h2>
+          <div class="segmented" role="group" data-aria="viewGroup">
+            <button type="button" data-view="globe" data-copy="globe" aria-pressed="true"></button>
+            <button type="button" data-view="plate" data-copy="plate" aria-pressed="false"></button>
           </div>
         </section>
         <section>
-          <h2>How many to draw</h2>
-          <div class="segmented" role="group" aria-label="Density">
-            ${DENSITIES.map((count) => `<button type="button" data-count="${count}" aria-pressed="false">${formatCompact(count)}</button>`).join("")}
+          <h2 data-copy="densityHeading"></h2>
+          <div class="segmented" role="group" data-aria="densityGroup">
+            ${DENSITIES.map((count) => `<button type="button" data-count="${count}" aria-pressed="false">${count}</button>`).join("")}
           </div>
-          <div class="segmented milestones" role="group" aria-label="Milestone counts">
+          <div class="segmented milestones" role="group" data-aria="milestoneGroup">
             ${MILESTONES.map((milestone) => `<button type="button" data-milestone="${milestone.id}" aria-pressed="false">${milestone.fractionLabel}</button>`).join("")}
           </div>
           <p class="hint" id="perf"></p>
         </section>
         <section>
-          <h2>Shells</h2>
-          <div class="segmented" role="group" aria-label="Inclination family">
-            <button type="button" data-family="all">All six</button>
-            <button type="button" data-family="low">About 30°</button>
-            <button type="button" data-family="sso">Sun-synchronous</button>
+          <h2 data-copy="shellHeading"></h2>
+          <div class="segmented" role="group" data-aria="familyGroup">
+            <button type="button" data-family="all" data-copy="familyAll"></button>
+            <button type="button" data-family="low" data-copy="familyLow"></button>
+            <button type="button" data-family="sso" data-copy="familySso"></button>
           </div>
           <div id="shell-list"></div>
-          <p class="hint">Even split across the six nominal bands on the grant stamp. Each band also draws six sample orbit lines so the inclination is readable. The order does not publish planes per shell, or how many satellites sit in each band. Overlapping altitudes are different inclinations.</p>
+          <p class="hint" data-copy="shellHint"></p>
         </section>
         <section>
-          <h2>Altitude scale</h2>
-          <div class="segmented" role="group" aria-label="Altitude exaggeration">
-            ${SCALES.map((scale) => `<button type="button" data-scale="${scale}" aria-pressed="${scale === 2.4}">${scale === 1 ? "True" : `×${scale}`}</button>`).join("")}
+          <h2 data-copy="scaleHeading"></h2>
+          <div class="segmented" role="group" data-aria="scaleGroup">
+            ${SCALES.map((scale) => `<button type="button" data-scale="${scale}" aria-pressed="${scale === 2.4}">${scale === 1 ? "" : `×${scale}`}</button>`).join("")}
           </div>
-          <p class="hint">Exaggeration stretches only the height above Earth so the shells separate. The kilometre labels stay real. A 550 km orbit in this model takes about ${formatMinutes(orbitalPeriodSeconds(550))}.</p>
+          <p class="hint" data-copy="scaleHint"></p>
         </section>
         <section>
-          <h2>Clock</h2>
-          <div class="segmented" role="group" aria-label="Time scale">
-            ${CLOCKS.map((clock) => `<button type="button" data-clock="${clock.scale}" aria-pressed="false">${clock.label}</button>`).join("")}
+          <h2 data-copy="clockHeading"></h2>
+          <div class="segmented" role="group" data-aria="clockGroup">
+            ${CLOCKS.map((scale) => `<button type="button" data-clock="${scale}" aria-pressed="false"></button>`).join("")}
           </div>
-          <label class="check"><input id="spin" type="checkbox" checked /> Rotate the Earth on the same clock</label>
-          <p class="hint">600× turns a 96-minute orbit into about ten seconds. Real time will look almost still. Pause follows a reduced-motion setting.</p>
+          <label class="check"><input id="spin" type="checkbox" checked /> <span data-copy="spin"></span></label>
+          <p class="hint" data-copy="clockHint"></p>
         </section>
         <section>
-          <h2>Camera</h2>
-          <div class="segmented" role="group" aria-label="Camera">
-            <button type="button" data-camera="overview">Overview</button>
-            <button type="button" data-camera="equator">Equator</button>
-            <button type="button" data-camera="pole">Pole</button>
+          <h2 data-copy="cameraHeading"></h2>
+          <div class="segmented" role="group" data-aria="cameraGroup">
+            <button type="button" data-camera="overview" data-copy="camOverview"></button>
+            <button type="button" data-camera="equator" data-copy="camEquator"></button>
+            <button type="button" data-camera="pole" data-copy="camPole"></button>
           </div>
-          <p class="hint">Drag to look around. Scroll or pinch to zoom. The buttons ease back to a framed view.</p>
+          <p class="hint" data-copy="cameraHint"></p>
         </section>
         <section class="prose">
-          <h2>What the order grants</h2>
-          <ul>
-            <li>Backup and emergency TT&amp;C only, in 18.8–19.3 GHz down and 28.6–29.1 GHz up, unprotected and non-interference. Primary links are optical, including with Starlink, as SpaceX described and the order restates.</li>
-            <li>Shells spanning 50 km from 500 to 1,002 km, near 30° and sun-synchronous. The February application had said 500–2,000 km. This atlas follows the November grant stamp. BBC’s wider range matches the application.</li>
-            <li>One satellite operating by 25 November 2033, 10% by 2035, 50% by 2038, the rest by 2040. Miss the schedule and the authorization becomes null and void.</li>
-            <li>Above 600 km, a modification with a final debris plan is required before deployment. The request to skip atmospheric re-entry, including heliocentric disposal, is deferred.</li>
-            <li>Spaceflight Now, citing SpaceX, described a deployed satellite about 75 m across and 30 m tall. That size is not in the grant stamp.</li>
+          <h2 data-copy="grantHeading"></h2>
+          <ul id="grant-list">
+            <li></li><li></li><li></li><li></li><li></li>
           </ul>
         </section>
-        <section class="debate" aria-label="Debate">
-          <h2>Debate</h2>
-          <p class="hint">Public criticism reported in coverage. Short, attributed, and linked. This is not a SpaceX or FCC comment.</p>
+        <section class="debate" data-aria="debateGroup">
+          <h2 data-copy="debateHeading"></h2>
+          <p class="hint" data-copy="debateHint"></p>
           <div id="debate-list"></div>
         </section>
       </aside>
       <div id="viewport">
-        <canvas id="plate" hidden aria-label="Flat plate of Earth and the nominal shells. Drag to rotate, scroll to zoom."></canvas>
+        <canvas id="plate" hidden></canvas>
         <p id="caption" class="caption"></p>
       </div>
     </div>
     <footer class="foot">
       <div class="clock-col">
         <div class="foot-head">
-          <h2>License clock</h2>
+          <h2 data-copy="timelineHeading"></h2>
           <p id="next-deadline"></p>
         </div>
         <div class="track-scroll">
@@ -183,25 +195,119 @@ function template(): string {
         <p class="story" id="story"></p>
       </div>
       <div class="compare">
-        <h2>Against a reported Starlink snapshot</h2>
+        <h2 data-copy="compareHeading"></h2>
         <p id="compare-lead"></p>
-        <div class="scale-key"><span>Linear</span><span>Log</span></div>
+        <div class="scale-key"><span data-copy="linear"></span><span data-copy="log"></span></div>
         <div id="bars"></div>
-        <p class="fine">Linear bars use the 1,000,000 ceiling as the full width. A non-zero bar is at least a sliver so it stays visible. “Nearly 11,200” is Spaceflight Now on 26 November 2026, citing Jonathan McDowell. BBC wrote “more than 10,000.” Neither number is a live census.</p>
+        <p class="fine" data-copy="compareFine"></p>
       </div>
     </footer>
     <aside id="sources" class="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="sources-title">
       <div class="drawer-head">
         <div>
-          <p class="eyebrow">Record</p>
-          <h2 id="sources-title">Sources</h2>
+          <p class="eyebrow" data-copy="sourcesKicker"></p>
+          <h2 id="sources-title" data-copy="sourcesTitle"></h2>
         </div>
-        <button type="button" id="sources-close" data-action="close-sources">Close</button>
+        <button type="button" id="sources-close" data-action="close-sources" data-copy="close"></button>
       </div>
-      <p class="lede">Paraphrases are ours and labeled. Quotations keep the wording of the cited piece. The November order PDF linked here is the text circulated with coverage of the grant; the adoption date, file number, and call sign identify it. DA 26-113 is the Commission’s own acceptance notice.</p>
+      <p class="lede" data-copy="sourcesIntro"></p>
       <div id="source-list"></div>
     </aside>
   `;
+}
+
+function writeCopy(copy: Catalog): void {
+  const period = formatMinutes(orbitalPeriodSeconds(550), activeLocale);
+  const text: Record<string, string> = {
+    eyebrow: copy.chrome.eyebrow,
+    atlasWord: copy.chrome.atlasWord,
+    banner: copy.chrome.banner,
+    fps: copy.chrome.fps,
+    sources: copy.chrome.sources,
+    controls: copy.chrome.controls,
+    stampTitle: copy.stamp.title,
+    stampDate: copy.stamp.date,
+    stampCall: copy.stamp.callSign,
+    lede: copy.lede,
+    viewHeading: copy.view.heading,
+    globe: copy.view.globe,
+    plate: copy.view.plate,
+    densityHeading: copy.density.heading,
+    shellHeading: copy.shells.heading,
+    familyAll: copy.shells.all,
+    familyLow: copy.shells.low,
+    familySso: copy.shells.sso,
+    shellHint: copy.shells.hint,
+    scaleHeading: copy.scale.heading,
+    scaleHint: fill(copy.scale.hint, { period }),
+    clockHeading: copy.clock.heading,
+    spin: copy.clock.spin,
+    clockHint: copy.clock.hint,
+    cameraHeading: copy.camera.heading,
+    camOverview: copy.camera.overview,
+    camEquator: copy.camera.equator,
+    camPole: copy.camera.pole,
+    cameraHint: copy.camera.hint,
+    grantHeading: copy.grant.heading,
+    debateHeading: copy.debate.heading,
+    debateHint: copy.debate.hint,
+    timelineHeading: copy.timeline.heading,
+    compareHeading: copy.compare.heading,
+    linear: copy.compare.linear,
+    log: copy.compare.log,
+    compareFine: copy.compare.fine,
+    sourcesKicker: copy.sources.kicker,
+    sourcesTitle: copy.sources.title,
+    sourcesIntro: copy.sources.intro,
+    close: copy.chrome.close,
+  };
+  const aria: Record<string, string> = {
+    langGroup: copy.chrome.langGroup,
+    viewGroup: copy.view.group,
+    densityGroup: copy.density.group,
+    milestoneGroup: copy.density.milestones,
+    familyGroup: copy.shells.group,
+    scaleGroup: copy.scale.group,
+    clockGroup: copy.clock.group,
+    cameraGroup: copy.camera.group,
+    debateGroup: copy.debate.group,
+  };
+  root?.querySelectorAll<HTMLElement>("[data-copy]").forEach((el) => {
+    const key = el.dataset.copy;
+    if (key && text[key] !== undefined) el.textContent = text[key];
+  });
+  root?.querySelectorAll<HTMLElement>("[data-aria]").forEach((el) => {
+    const key = el.dataset.aria;
+    if (key && aria[key] !== undefined) el.setAttribute("aria-label", aria[key]);
+  });
+  const clocks: Record<string, string> = {
+    "0": copy.clock.pause,
+    "1": copy.clock.real,
+    "60": "60×",
+    "600": "600×",
+  };
+  root?.querySelectorAll<HTMLButtonElement>("[data-clock]").forEach((button) => {
+    button.textContent = clocks[button.dataset.clock ?? ""] ?? "";
+  });
+  root?.querySelectorAll<HTMLButtonElement>("[data-count]").forEach((button) => {
+    button.textContent = densityLabel(Number(button.dataset.count), activeLocale);
+  });
+  const trueButton = root?.querySelector<HTMLButtonElement>('[data-scale="1"]');
+  if (trueButton) trueButton.textContent = copy.scale.true;
+  root?.querySelectorAll("#grant-list li").forEach((item, index) => {
+    item.textContent = copy.grant.items[index] ?? "";
+  });
+  root?.querySelectorAll<HTMLElement>(".shell small").forEach((small) => {
+    const input = small.closest("label")?.querySelector<HTMLInputElement>("[data-shell]");
+    const shell = SHELLS[Number(input?.dataset.shell)];
+    if (!shell) return;
+    const tag = shell.family === "sso" ? copy.shells.ssoTag : copy.shells.lowTag;
+    small.textContent = `${shell.inclination} · ${tag}`;
+  });
+  const aim = root?.querySelector('[data-marker="aim-2027"] small');
+  if (aim) aim.textContent = copy.timeline.aimDetailLabel;
+  const plate = root?.querySelector("#plate");
+  plate?.setAttribute("aria-label", copy.aria.plate);
 }
 
 function fillShells(): void {
@@ -227,10 +333,12 @@ function fillShells(): void {
   });
 }
 
-function fillDebate(): void {
+function fillDebate(copy: Catalog): void {
   const list = root?.querySelector("#debate-list");
   if (!list) return;
-  for (const point of DEBATE) {
+  list.replaceChildren();
+  const points = [copy.debatePoints.environment, copy.debatePoints.sky, copy.debatePoints.million];
+  points.forEach((point, index) => {
     const article = document.createElement("article");
     const title = document.createElement("h3");
     title.textContent = point.title;
@@ -242,28 +350,30 @@ function fillDebate(): void {
     }
     const links = document.createElement("p");
     links.className = "links";
-    point.links.forEach((link, index) => {
-      if (index > 0) links.append(document.createTextNode(" · "));
+    DEBATE[index]?.links.forEach((link, linkIndex) => {
+      if (linkIndex > 0) links.append(document.createTextNode(" · "));
       const a = document.createElement("a");
       a.href = link.url;
       a.target = "_blank";
       a.rel = "noreferrer noopener";
-      a.textContent = link.label;
+      a.textContent = link.label === "Order" ? copy.debate.orderLink : link.label;
       links.append(a);
     });
     article.append(links);
     list.append(article);
-  }
+  });
 }
 
-function fillSources(): void {
+function fillSources(copy: Catalog): void {
   const list = root?.querySelector("#source-list");
   if (!list) return;
+  list.replaceChildren();
   for (const source of SOURCES) {
+    const id = source.id as keyof Catalog["sources"]["excerpts"];
     const article = document.createElement("article");
     const kicker = document.createElement("p");
     kicker.className = "eyebrow";
-    kicker.textContent = `${source.publisher} · ${source.date}`;
+    kicker.textContent = `${source.publisher} · ${copy.sources.dates[id] || source.date}`;
     const title = document.createElement("h3");
     const a = document.createElement("a");
     a.href = source.url;
@@ -272,7 +382,7 @@ function fillSources(): void {
     a.textContent = source.title;
     title.append(a);
     const excerpt = document.createElement("p");
-    excerpt.textContent = source.excerpt;
+    excerpt.textContent = copy.sources.excerpts[id] || source.excerpt;
     article.append(kicker, title, excerpt);
     list.append(article);
   }
@@ -282,7 +392,7 @@ function fillTrack(): void {
   const track = root?.querySelector("#track");
   if (!track) return;
   const markers = [
-    { id: REPORTED_AIM.id, label: REPORTED_AIM.label, detail: "reported aim", date: REPORTED_AIM.markerDate, story: true },
+    { id: REPORTED_AIM.id, label: REPORTED_AIM.label, detail: "", date: REPORTED_AIM.markerDate, story: true },
     ...MILESTONES.map((milestone) => ({
       id: milestone.id,
       label: milestone.date.slice(0, 4),
@@ -342,6 +452,8 @@ function wire(handlers: Handlers): void {
     } else if (target.dataset.action === "sheet") {
       const open = !root?.querySelector(".dock")?.classList.contains("is-open");
       handlers.onSheet(open);
+    } else if (target.dataset.locale === "en" || target.dataset.locale === "zh-Hans") {
+      handlers.onLocale(target.dataset.locale);
     }
   });
   root?.querySelector("#shell-list")?.addEventListener("change", (event) => {
@@ -366,11 +478,13 @@ function currentMask(): number {
 
 export function syncView(state: ViewState): void {
   if (!root) return;
+  const copy = getCatalog(state.locale);
   press("[data-view]", (button) => button.dataset.view === state.view);
   press("[data-count]", (button) => Number(button.dataset.count) === state.count && state.story === null);
   press("[data-milestone]", (button) => button.dataset.milestone === state.story);
   press("[data-scale]", (button) => Number(button.dataset.scale) === state.exaggeration);
   press("[data-clock]", (button) => Number(button.dataset.clock) === state.timeScale);
+  press("[data-locale]", (button) => button.dataset.locale === state.locale);
   press("[data-family]", (button) => {
     const family = button.dataset.family;
     if (family !== "all" && family !== "low" && family !== "sso") return false;
@@ -384,7 +498,7 @@ export function syncView(state: ViewState): void {
   const globeButton = root.querySelector('[data-view="globe"]') as HTMLButtonElement | null;
   if (globeButton) {
     globeButton.disabled = !state.webgl;
-    globeButton.title = state.webgl ? "" : "WebGL2 is unavailable, so the plate is the view.";
+    globeButton.title = state.webgl ? "" : copy.view.webglTitle;
   }
   const fps = root.querySelector("#fps strong");
   const readout = root.querySelector("#fps");
@@ -394,63 +508,67 @@ export function syncView(state: ViewState): void {
   if (perf) {
     const draw =
       state.view === "globe"
-        ? `${formatCount(state.count)} points · one draw call`
-        : `${formatCount(state.count)} in the model · plate draws ${formatCount(Math.min(state.count, 8000))} dots`;
-    const rate = state.fps > 0 ? ` · ${state.fps} fps` : "";
-    const hidden = state.mask === 0 ? " Every shell is hidden." : "";
-    const extra = state.note ? ` ${state.note}` : "";
+        ? fill(copy.perf.globe, { count: formatCount(state.count) })
+        : fill(copy.perf.plate, { count: formatCount(state.count), shown: formatCount(Math.min(state.count, 8000)) });
+    const rate = state.fps > 0 ? fill(copy.perf.fps, { fps: state.fps }) : "";
+    const hidden = state.mask === 0 ? copy.perf.hidden : "";
+    const extra = state.note ? ` ${copy.notes[state.note]}` : "";
     perf.textContent = `${draw}${rate}.${hidden}${extra}`;
   }
   const caption = root.querySelector("#caption");
   if (caption) {
     const scale =
-      state.exaggeration === 1
-        ? "True radial scale."
-        : `Altitude exaggerated ×${state.exaggeration} so the shells separate.`;
-    const mode = state.view === "plate" ? "Plate, same elements as the globe." : "Inertial globe.";
-    caption.textContent = `${mode} ${scale} Sample orbits, not an official ephemeris.`;
+      state.exaggeration === 1 ? copy.caption.trueScale : fill(copy.caption.exaggerated, { scale: state.exaggeration });
+    const mode = state.view === "plate" ? copy.caption.plate : copy.caption.globe;
+    caption.textContent = `${mode} ${scale} ${copy.caption.tail}`;
   }
   const next = nextMilestone(state.today);
   const nextEl = root.querySelector("#next-deadline");
   if (nextEl) {
     nextEl.textContent = next
-      ? `Next deadline ${formatLongDate(next.date)} · ${formatCount(daysBetween(state.today, next.date))} days`
-      : "Every milestone date on this clock is in the past.";
+      ? fill(copy.timeline.next, {
+          date: formatLongDate(next.date, state.locale),
+          days: formatCount(daysBetween(state.today, next.date)),
+        })
+      : copy.timeline.past;
   }
   const story = root.querySelector("#story");
-  if (story) story.textContent = storyText(state.story);
+  if (story) story.textContent = storyText(state.story, copy);
   root.querySelectorAll<HTMLButtonElement>(".marker").forEach((marker) => {
     marker.classList.toggle("is-on", marker.dataset.marker === state.story || (marker.dataset.marker === "now" && state.story === null));
     marker.setAttribute("aria-pressed", marker.dataset.story === state.story ? "true" : "false");
   });
   const lead = root.querySelector("#compare-lead");
   if (lead) {
-    lead.textContent = `Showing ${formatCount(state.count)}, ${comparedWithStarlink(state.count, STARLINK_SNAPSHOT.count)}. Ceiling remains ${formatCount(1_000_000)}.`;
+    lead.textContent = fill(copy.compare.lead, {
+      count: formatCount(state.count),
+      comparison: comparedWithStarlink(state.count, STARLINK_SNAPSHOT.count, state.locale),
+      ceiling: formatCount(1_000_000),
+    });
   }
-  drawBars(state.count);
+  drawBars(state.count, copy);
   root.querySelector(".dock")?.classList.toggle("is-open", state.sheetOpen);
   const scrim = root.querySelector("#scrim") as HTMLElement | null;
   if (scrim) scrim.hidden = !state.sheetOpen;
   const sheet = root.querySelector("[data-action='sheet']");
-  if (sheet) sheet.textContent = state.sheetOpen ? "Close" : "Controls";
+  if (sheet) sheet.textContent = state.sheetOpen ? copy.chrome.close : copy.chrome.controls;
   const drawer = root.querySelector("#sources") as HTMLElement | null;
   if (drawer) drawer.hidden = !state.sourcesOpen;
 }
 
-function storyText(story: string | null): string {
-  if (story === REPORTED_AIM.id) return REPORTED_AIM.detail;
-  const milestone = milestoneById(story);
-  if (milestone) return milestone.requirement;
-  return "The first license deadline, 25 November 2033, sits halfway on the calendar between the grant and the 2040 completion date. These are conditions, not a forecast. The hollow mark is a reported hope of a 2027 launch, centered in that quarter for drawing only.";
+function storyText(story: string | null, copy: Catalog): string {
+  if (story === REPORTED_AIM.id) return copy.timeline.aimBody;
+  if (story === "first" || story === "ten" || story === "half" || story === "full") return copy.timeline.requirements[story];
+  return copy.timeline.defaultStory;
 }
 
-function drawBars(count: number): void {
+function drawBars(count: number, copy: Catalog): void {
   const host = root?.querySelector("#bars");
   if (!host) return;
   const rows = [
-    { name: "Shown", value: count, color: "#e2b06a" },
-    { name: "Starlink", value: STARLINK_SNAPSHOT.count, color: "#8fd0c8" },
-    { name: "Ceiling", value: 1_000_000, color: "#efeae2" },
+    { name: copy.compare.shown, value: count, color: "#e2b06a", nearly: false },
+    { name: copy.compare.starlink, value: STARLINK_SNAPSHOT.count, color: "#8fd0c8", nearly: true },
+    { name: copy.compare.ceiling, value: 1_000_000, color: "#efeae2", nearly: false },
   ];
   host.replaceChildren();
   for (const row of rows) {
@@ -462,7 +580,7 @@ function drawBars(count: number): void {
     const log = track(logShare(Math.max(row.value, 1), 1_000_000), row.color);
     const value = document.createElement("span");
     value.className = "bar-value";
-    value.textContent = row.name === "Starlink" ? `nearly ${formatCount(row.value)}` : formatCount(row.value);
+    value.textContent = row.nearly ? fill(copy.compare.nearly, { count: formatCount(row.value) }) : formatCount(row.value);
     line.append(name, linear, log, value);
     host.append(line);
   }

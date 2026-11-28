@@ -2,6 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        var key = "starmind-atlas.locale";
+        var saved = null;
+        try { saved = localStorage.getItem(key); } catch (e) {}
+        var lang = "en";
+        if (saved === "en" || saved === "zh-Hans") lang = saved;
+        else {
+          var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+          for (var i = 0; i < list.length; i++) {
+            if (String(list[i]).toLowerCase().indexOf("zh") === 0) { lang = "zh-Hans"; break; }
+          }
+        }
+        document.documentElement.lang = lang;
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
@@ -14,8 +30,11 @@
   <body>
     <div id="app"></div>
     <noscript>
-      <p class="noscript">
+      <p class="noscript" lang="en">
         Starmind Atlas draws its orbits in the browser. Enable JavaScript to use it. The page does not load trackers.
+      </p>
+      <p class="noscript" lang="zh-Hans">
+        Starmind 图集在浏览器里绘制轨道。请启用 JavaScript。本页不加载追踪器。
       </p>
     </noscript>
     <script type="module" src="/src/main.ts"></script>

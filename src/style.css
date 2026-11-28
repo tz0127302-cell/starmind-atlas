@@ -9,8 +9,8 @@
   --brass-2: #f3ddb8;
   --sea: #8fd0c8;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-  --serif: "Fraunces Variable", "Iowan Old Style", Palatino, Georgia, serif;
-  --sans: "Outfit Variable", "Avenir Next", "Segoe UI", sans-serif;
+  --serif: "Fraunces Variable", "Iowan Old Style", Palatino, "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --sans: "Outfit Variable", "Avenir Next", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Source Han Sans SC", "Segoe UI", sans-serif;
   color-scheme: dark;
 }
 
@@ -89,7 +89,26 @@ a { color: var(--brass-2); }
   font-size: 13.5px;
   max-width: 68ch;
 }
-.top-tools { display: flex; align-items: center; gap: 8px; }
+.top-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.lang-switch button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 7px 11px;
+}
+.lang-switch button + button { border-left: 1px solid var(--line); }
+.lang-switch button[aria-pressed="true"] { background: var(--ink); color: #16140f; }
+html[lang="zh-Hans"] .eyebrow,
+html[lang="zh-Hans"] h2,
+html[lang="zh-Hans"] .brand h1 span { letter-spacing: 0.04em; }
+html[lang="zh-Hans"] h2,
+html[lang="zh-Hans"] .eyebrow { text-transform: none; }
 .readout {
   display: flex;
   align-items: baseline;
